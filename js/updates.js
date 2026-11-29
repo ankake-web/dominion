@@ -1,7 +1,7 @@
 /* 表示中の版を明示し、対戦を中断せず最新版へ切り替える。 */
 (function () {
   const D = window.DOM;
-  const api = D.updates = { current: 'v103', available: null, checking: false, registration: null, status: '' };
+  const api = D.updates = { current: 'v104', available: null, checking: false, registration: null, status: '' };
   function draw() {
     const status = document.getElementById('update-check-status'), check = document.getElementById('check-for-update');
     if (status) status.textContent = api.checking ? '更新を確認中…' : api.status;

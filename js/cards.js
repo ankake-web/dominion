@@ -2157,8 +2157,8 @@
     const members = [id].concat(Object.keys(DOM.SPLIT_PILES).filter((c) => DOM.SPLIT_PILES[c] === id),
       DOM.ALLIES_SPLIT_PILES[id] || [], id === 'knights' || id === 'castles' ? DOM.POOLS[id] || [] : []);
     return members.some((c) => {
-      const text = (DOM.CARDS[c] || {}).text || '';
-      return Array.from(text.matchAll(/\+(\d+)\s*(アクション|カード|購入)/g))
+      const text = ((DOM.CARDS[c] || {}).text || '').normalize('NFKC');
+      return Array.from(text.matchAll(/\+\s*(\d+)\s*(アクション|カード|購入)/g))
         .some((m) => m[2] === rule.bonus && Number(m[1]) >= rule.min);
     });
   };

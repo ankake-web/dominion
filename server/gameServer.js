@@ -137,13 +137,14 @@ function broadcastLobby(room) {
     code: room.code,
     players: lobbyPlayers(room),
     canStart: humans >= 1 && total >= MIN_PLAYERS && total <= MAX_PLAYERS &&
-      !DOM.selectionProblem(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded),
+      !DOM.selectionProblem(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded, room.kingdomOptions),
     cpuCount: room.cpuCount,
     maxCpu: Math.max(0, MAX_PLAYERS - room.members.length),
     cpuLevel: room.cpuLevel,
     kingdomSet: room.kingdomSet || 'basic',
     kingdomRequirements: DOM.normalizeKingdomRequirements(room.kingdomRequirements),
     kingdomExcluded: room.kingdomExcluded || [],
+    kingdomOptions: DOM.normalizeMixOptions(room.kingdomOptions),
     randomOrder: room.randomOrder !== false,
   };
   for (const m of room.members) send(m.ws, msg);
@@ -301,6 +302,7 @@ function roomSnapshot(room) {
     kingdomSet: room.kingdomSet || 'basic',
     kingdomRequirements: DOM.normalizeKingdomRequirements(room.kingdomRequirements),
     kingdomExcluded: room.kingdomExcluded || [],
+    kingdomOptions: DOM.normalizeMixOptions(room.kingdomOptions),
     randomOrder: room.randomOrder !== false,
     members: room.members.map((m) => ({ seat: m.seat, name: m.name, isHost: m.isHost, token: m.token })),
   };
@@ -324,6 +326,7 @@ function restoreRoom(snap) {
     kingdomSet: snap.kingdomSet || 'basic', randomOrder: snap.randomOrder !== false, cpuTimer: null,
     kingdomRequirements: DOM.normalizeKingdomRequirements(snap.kingdomRequirements),
     kingdomExcluded: Array.isArray(snap.kingdomExcluded) ? snap.kingdomExcluded.filter((c) => DOM.PRESET_CARD_IDS.includes(c)) : [],
+    kingdomOptions: DOM.normalizeMixOptions(snap.kingdomOptions),
     history: [], undoReq: null, // 巻き戻し履歴は永続化しない（復元直後は1手もどせない）
     graceMs: GRACE_MS, startedGraceMs: STARTED_GRACE_MS, cpuStepMs: CPU_STEP_MS,
   };
@@ -357,12 +360,12 @@ function startGame(room) {
   const configs = buildConfigs(room);
   if (configs.length < MIN_PLAYERS) return;
   // 王国カード（基本/陰謀/ランダム/mix）。ランダム系はサーバ権威で1度だけ確定し全員で共有する。
-  const problem = DOM.selectionProblem(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded);
+  const problem = DOM.selectionProblem(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded, room.kingdomOptions);
   if (problem) {
     room.members.forEach((m) => send(m.ws, { t: 'error', message: problem }));
     return;
   }
-  const kingdom = DOM.kingdomForSet ? DOM.kingdomForSet(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded) : null;
+  const kingdom = DOM.kingdomForSet ? DOM.kingdomForSet(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded, room.kingdomOptions) : null;
   // 横型ランドスケープ（ランドマーク/イベント/プロジェクト）もサーバ権威で1度だけ確定して全員で共有する。
   //   **landscapesForSet が唯一の入口**（3種を別々に引くと mix で「合計最大2枚」を超える）。
   const ls = DOM.landscapesForSet ? DOM.landscapesForSet(room.kingdomSet || 'basic') : { landmarks: [], events: [], projects: [], ways: [] };
@@ -508,6 +511,7 @@ function handleConnection(ws) {
           cpuCount: 1, cpuLevel: 'normal', kingdomSet: 'basic', randomOrder: true, cpuTimer: null,
           kingdomRequirements: DOM.normalizeKingdomRequirements(),
           kingdomExcluded: [],
+          kingdomOptions: DOM.normalizeMixOptions({ mode: 'balanced' }),
           history: [], undoReq: null, // 1手もどす（永続化しない＝再起動後は空）
           graceMs: GRACE_MS, startedGraceMs: STARTED_GRACE_MS, cpuStepMs: CPU_STEP_MS,
         };
@@ -584,6 +588,9 @@ function handleConnection(ws) {
         if (LEVELS.includes(msg.cpuLevel)) room.cpuLevel = msg.cpuLevel;
         if (isValidKingdomSet(msg.kingdomSet)) room.kingdomSet = msg.kingdomSet;
         if (typeof msg.randomOrder === 'boolean') room.randomOrder = msg.randomOrder;
+        if (msg.kingdomOptions && typeof msg.kingdomOptions === 'object' && !Array.isArray(msg.kingdomOptions)) {
+          room.kingdomOptions = DOM.normalizeMixOptions(msg.kingdomOptions);
+        }
         if (Array.isArray(msg.kingdomExcluded) && msg.kingdomExcluded.length <= 700 && msg.kingdomExcluded.every((c) => DOM.PRESET_CARD_IDS.includes(c))) {
           room.kingdomExcluded = [...new Set(msg.kingdomExcluded)];
         }

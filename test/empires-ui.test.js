@@ -199,7 +199,7 @@ try {
     UI.view = 'setup'; UI.setup.kingdomSet = 'empires'; DOM.render();
     ok(!runtimeError, 'セットアップ画面がエラー無く描画できる');
     const txt = doc.body.textContent;
-    ok(doc.querySelectorAll('.set-top-seg .seg-btn').length === 3, '入口は3つに統合');
+    ok(doc.querySelectorAll('.set-top-seg .seg-btn').length === 2, '保存は保留し入口は2つ');
     ok(doc.querySelectorAll('.set-tile').length === 3, 'おすすめは3つだけ');
     ok(txt.includes(DOM.CARDS.overlord.name), '収録カードのプレビューに大君主が出る');
     // ランダム分類に「帝国から」

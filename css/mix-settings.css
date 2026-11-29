@@ -1,0 +1,29 @@
+.mix-details {
+  margin: 16px 0;
+  border: 1px solid var(--line, #4d4565);
+  border-radius: 12px;
+  background: rgba(10, 9, 22, .2);
+}
+.mix-details > summary {
+  cursor: pointer;
+  padding: 13px 14px;
+  color: var(--gold, #e5c675);
+  font-weight: 600;
+}
+.mix-details-content { padding: 0 14px 14px; }
+.mix-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mix-detail-field { display: grid; gap: 6px; min-width: 0; font-size: 14px; }
+.mix-detail-field select {
+  width: 100%; min-width: 0; min-height: 44px;
+  padding: 9px 10px;
+  border: 1px solid #57506b; border-radius: 8px;
+  background: #1b1828; color: #eee1bd; font: inherit;
+  color-scheme: dark;
+}
+.mix-detail-field select:focus-visible { outline: 2px solid #d9b96b; outline-offset: 2px; }
+.mix-detail-field select:disabled { opacity: .5; cursor: not-allowed; }
+.mix-detail-checks { display: grid; gap: 10px; margin: 14px 0 8px; }
+.mix-detail-check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.mix-detail-check input { width: 18px; height: 18px; flex: 0 0 18px; accent-color: #d9b96b; }
+.mix-candidate-count { color: var(--gold, #e5c675); }
+@media (max-width: 360px) { .mix-detail-grid { grid-template-columns: 1fr; } }

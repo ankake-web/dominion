@@ -76,6 +76,7 @@
       kingdomSet: 'basic', // 'basic' | 'intrigue' | 'random'
       kingdomRequirements: DOM.normalizeKingdomRequirements(),
       kingdomExcluded: [],
+      kingdomOptions: DOM.normalizeMixOptions({ mode: 'balanced' }),
       seats: [
         { name: _humanName, type: 'human', level: 'normal' },
         { name: CPU_NAME_POOL[Math.floor(Math.random() * CPU_NAME_POOL.length)], type: 'cpu', level: 'normal' },
@@ -614,7 +615,7 @@
   // 王国カードのセット選択。上段に4分類のセグメント（王国基本／陰謀／おすすめ／ランダム）、
   // 「おすすめ」を選んだときだけテーマ別タイル、「ランダム」のときだけ抽選元チップを出す。
   // current は CARD_SETS の id。onChange(newId) で確定（ローカルは setup に保存、オンラインはサーバへ送信）。
-  function kingdomRequirementsPicker(current, requirements, onChange, excluded) {
+  function kingdomRequirementsPicker(current, requirements, onChange, excluded, mixOptions) {
     if (!DOM.kingdomPoolForSet(current)) return null;
     const options = DOM.normalizeKingdomRequirements(requirements);
     return h('div', { class: 'kingdom-requirements' },
@@ -625,8 +626,35 @@
           onchange: (e) => { UI.presetSaved = false; if (onChange) onChange(Object.assign({}, options, { [r.key]: e.target.checked })); } }),
         h('span', null, r.label))),
       h('p', { class: 'muted set-note' }, 'ドロー＝カードを引く効果。同じカードが複数の条件を満たしてもOK。'),
-      DOM.selectionProblem(current, options, excluded) ? h('p', { class: 'set-note', role: 'alert' },
-        DOM.selectionProblem(current, options, excluded)) : null);
+      DOM.selectionProblem(current, options, excluded, mixOptions) ? h('p', { class: 'set-note', role: 'alert' },
+        DOM.selectionProblem(current, options, excluded, mixOptions)) : null);
+  }
+
+  function mixOptionsPicker(current, requirements, excluded, value, onChange) {
+    if (!DOM.kingdomPoolForSet(current)) return null;
+    const options = DOM.normalizeMixOptions(value);
+    const change = (key, val) => { if (onChange) onChange(Object.assign({}, options, { [key]: val })); };
+    const check = (key, label) => h('label', { class: 'mix-detail-check' },
+      h('input', { type: 'checkbox', checked: options[key], disabled: !onChange, 'data-mix-option': key,
+        onchange: (e) => change(key, e.target.checked) }), label);
+    const select = (key, label, choices) => h('label', { class: 'mix-detail-field' }, h('span', null, label),
+      h('select', { 'aria-label': label, 'data-mix-option': key, disabled: !onChange || (key === 'attack' && options.noAttacks),
+        onchange: (e) => change(key, e.target.value) }, choices.map(([v, text]) => h('option', { value: v, selected: options[key] === v }, text))));
+    return h('details', { class: 'mix-details', open: !!UI.mixDetailsOpen,
+      ontoggle: (e) => { UI.mixDetailsOpen = e.target.open; } },
+      h('summary', null, '詳細設定'),
+      h('div', { class: 'mix-details-content' },
+        select('mode', '抽選方法', [['balanced', 'バランス重視'], ['random', '完全ランダム']]),
+        h('p', { class: 'muted set-note' }, '完全ランダムでも、チェックした必須条件・除外は守ります。'),
+        h('div', { class: 'mix-detail-checks' }, check('simple', 'シンプル：複雑なカードを除外'),
+          check('noAttacks', '妨害なし：アタックを除外'), check('reaction', 'リアクションを1種類以上含める')),
+        h('p', { class: 'muted set-note' }, 'シンプルは追加ルールや複雑な処理が少ないカードに絞ります。リアクションには防御以外の効果もあります。'),
+        h('div', { class: 'mix-detail-grid' }, DOM.MIX_DETAIL_FIELDS.map((f) => select(f.key, f.label,
+          [['random', 'ランダム'], ['low', '少なめ'], ['normal', 'ふつう'], ['high', '多め']])),
+          select('cost', 'コスト構成', [['random', 'ランダム'], ['low', '安め'], ['balanced', 'バランス'], ['high', '高め']])),
+        h('p', { class: 'muted set-note' }, '量・コストは抽選されやすさの目安です。ランダムはその項目の量を指定しません。チェックした必須条件を優先します。'),
+        h('p', { class: 'set-note mix-candidate-count' }, '条件に合う抽選候補：' + DOM.mixCandidateCount(current, requirements, excluded, options) + '種類'),
+        onChange ? h('button', { class: 'btn btn-ghost btn-sm', onclick: () => onChange(DOM.normalizeMixOptions({ mode: 'balanced' })) }, '詳細設定を初期値に戻す') : null));
   }
 
   function kingdomSetPicker(current, onChange, requirements, onRequirementsChange, extras) {
@@ -674,9 +702,10 @@
     const cards = fixed ? fixed.kingdom : currentSet && currentSet.kingdom;
     return h('div', { class: 'set-picker' }, topSeg, sub,
       currentSet && !starters.some((s) => s.id === current) && !isMix ? h('p', { class: 'muted set-note' }, '現在の設定：' + currentSet.name) : null,
-      kingdomRequirementsPicker(current, requirements, onRequirementsChange, extras.excluded),
+      mixOptionsPicker(current, requirements, extras.excluded, extras.options, extras.onOptions),
+      kingdomRequirementsPicker(current, requirements, onRequirementsChange, extras.excluded, extras.options),
       cards ? h('p', { class: 'muted set-note' }, '収録：' + cards.map((id) => DOM.CARDS[id].name).join('・')) : null,
-      top !== 'saved' ? savePresetForm({ setId: current, requirements, excluded: extras.excluded || [] }, 'この設定を保存') : null);
+      top !== 'saved' ? savePresetForm({ setId: current, requirements, excluded: extras.excluded || [], options: extras.options }, 'この設定を保存') : null);
   }
 
   function selectionDescription(selection) {
@@ -780,9 +809,10 @@
     const previous = UI.accountReturn || 'setup';
     UI.kingdomTab = 'saved';
     if (previous === 'lobby' && UI.isHost && UI.netClient) {
-      UI.netClient.send({ t: 'setConfig', kingdomSet: preset.setId, kingdomRequirements: preset.requirements, kingdomExcluded: preset.excluded });
+      UI.netClient.send({ t: 'setConfig', kingdomSet: preset.setId, kingdomRequirements: preset.requirements, kingdomExcluded: preset.excluded, kingdomOptions: DOM.normalizeMixOptions(preset.options) });
     } else {
       UI.setup.kingdomSet = preset.setId; UI.setup.kingdomRequirements = preset.requirements; UI.setup.kingdomExcluded = preset.excluded;
+      UI.setup.kingdomOptions = DOM.normalizeMixOptions(preset.options);
     }
     go(previous === 'lobby' ? 'lobby' : 'setup');
   }
@@ -897,12 +927,13 @@
           kingdomSetPicker(UI.setup.kingdomSet, (v) => { UI.setup.kingdomSet = v; render(); },
             UI.setup.kingdomRequirements, (v) => { UI.setup.kingdomRequirements = v; render(); }, {
               excluded: UI.setup.kingdomExcluded || [], onExcluded: (value) => { UI.setup.kingdomExcluded = value; render(); },
-              onApply: (p) => { UI.setup.kingdomSet = p.setId; UI.setup.kingdomRequirements = p.requirements; UI.setup.kingdomExcluded = p.excluded; render(); },
+              options: UI.setup.kingdomOptions, onOptions: (value) => { UI.setup.kingdomOptions = value; render(); },
+              onApply: (p) => { UI.setup.kingdomSet = p.setId; UI.setup.kingdomRequirements = p.requirements; UI.setup.kingdomExcluded = p.excluded; UI.setup.kingdomOptions = DOM.normalizeMixOptions(p.options); render(); },
             })),
         h('div', { class: 'field' }, h('label', null, '手番の順番'),
           segmented([{ value: false, label: '上から順' }, { value: true, label: 'ランダム' }], UI.setup.randomOrder, (v) => { UI.setup.randomOrder = v; render(); })),
         DOM.localGame && DOM.localGame.load() ? h('p', { class: 'muted set-note' }, '新しく開始すると、この端末の途中保存を上書きします。') : null,
-        h('button', { class: 'btn btn-primary btn-block', disabled: !!DOM.selectionProblem(UI.setup.kingdomSet, UI.setup.kingdomRequirements, UI.setup.kingdomExcluded),
+        h('button', { class: 'btn btn-primary btn-block', disabled: !!DOM.selectionProblem(UI.setup.kingdomSet, UI.setup.kingdomRequirements, UI.setup.kingdomExcluded, UI.setup.kingdomOptions),
           onclick: () => startConfigured(null, { shuffle: UI.setup.randomOrder }) }, 'この設定で開始')
       ),
       h('button', { class: 'btn btn-ghost', onclick: () => go('home') }, '戻る')
@@ -988,14 +1019,15 @@
           kingdomSetPicker(lb.kingdomSet || 'basic', (v) => UI.netClient.send({ t: 'setConfig', kingdomSet: v }),
             lb.kingdomRequirements, (v) => UI.netClient.send({ t: 'setConfig', kingdomRequirements: v }), {
               excluded: lb.kingdomExcluded || [], onExcluded: (value) => UI.netClient.send({ t: 'setConfig', kingdomExcluded: value }),
-              onApply: (p) => UI.netClient.send({ t: 'setConfig', kingdomSet: p.setId, kingdomRequirements: p.requirements, kingdomExcluded: p.excluded }),
+              options: lb.kingdomOptions, onOptions: (value) => UI.netClient.send({ t: 'setConfig', kingdomOptions: value }),
+              onApply: (p) => UI.netClient.send({ t: 'setConfig', kingdomSet: p.setId, kingdomRequirements: p.requirements, kingdomExcluded: p.excluded, kingdomOptions: DOM.normalizeMixOptions(p.options) }),
             })),
         h('div', { class: 'field' },
           h('label', null, '手番の順番'),
           segmented([{ value: false, label: '上から順' }, { value: true, label: 'ランダム' }],
             lb.randomOrder !== false, (v) => UI.netClient.send({ t: 'setConfig', randomOrder: v }))),
         h('button', { class: 'btn btn-primary btn-block', disabled: lb.canStart ? null : 'disabled', onclick: () => UI.netClient.send({ t: 'start' }) },
-          lb.canStart ? 'ゲーム開始' : DOM.selectionProblem(lb.kingdomSet || 'basic', lb.kingdomRequirements, lb.kingdomExcluded)
+          lb.canStart ? 'ゲーム開始' : DOM.selectionProblem(lb.kingdomSet || 'basic', lb.kingdomRequirements, lb.kingdomExcluded, lb.kingdomOptions)
             ? '必須条件か拡張を変更してください' : '人間1人以上・合計2〜4人で開始'));
     } else if (lb) {
       // ゲスト：ホストと同じ項目を読み取り専用で表示（設定変更はホストのみ）
@@ -1003,7 +1035,8 @@
         h('div', { class: 'field' }, h('label', null, 'CPUの人数'), h('div', { class: 'readonly-val' }, String(lb.cpuCount))),
         h('div', { class: 'field' }, h('label', null, 'CPUの強さ'), h('div', { class: 'readonly-val' }, LEVEL_JP[lb.cpuLevel || 'normal'])),
         h('div', { class: 'field' }, h('label', null, '使う王国カード'), h('div', { class: 'readonly-val' }, setName)),
-        kingdomRequirementsPicker(lb.kingdomSet || 'basic', lb.kingdomRequirements, null, lb.kingdomExcluded),
+        mixOptionsPicker(lb.kingdomSet || 'basic', lb.kingdomRequirements, lb.kingdomExcluded, lb.kingdomOptions, null),
+        kingdomRequirementsPicker(lb.kingdomSet || 'basic', lb.kingdomRequirements, null, lb.kingdomExcluded, lb.kingdomOptions),
         (lb.kingdomExcluded || []).length ? h('p', { class: 'muted set-note' }, '除外：' + lb.kingdomExcluded.map((id) => DOM.CARDS[id].name).join('・')) : null,
         h('div', { class: 'field' }, h('label', null, '手番の順番'), h('div', { class: 'readonly-val' }, orderLabel)),
         h('p', { class: 'muted', style: 'text-align:center;margin-top:2px' }, 'ホストの開始を待っています…（設定の変更はホストのみ）'));
@@ -5631,7 +5664,7 @@
       for (let i = configs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = configs[i]; configs[i] = configs[j]; configs[j] = t; }
     }
     // 使う王国カード（基本/陰謀/ランダム）。ランダムはこの場で10種を確定して以後固定。
-    const kingdom = opts.kingdom || (DOM.kingdomForSet ? DOM.kingdomForSet(UI.setup.kingdomSet, UI.setup.kingdomRequirements, UI.setup.kingdomExcluded) : DOM.KINGDOM);
+    const kingdom = opts.kingdom || (DOM.kingdomForSet ? DOM.kingdomForSet(UI.setup.kingdomSet, UI.setup.kingdomRequirements, UI.setup.kingdomExcluded, UI.setup.kingdomOptions) : DOM.KINGDOM);
     // 横型ランドスケープ（ランドマーク/イベント/プロジェクト）もこの場で確定して以後固定。
     //   **必ず landscapesForSet（3種を一度に決める唯一の入口）を使う**＝mix モードで「合計最大2枚」を守るため。
     const ls = (DOM.landscapesForSet ? DOM.landscapesForSet(UI.setup.kingdomSet) : { landmarks: [], events: [], projects: [], ways: [] });

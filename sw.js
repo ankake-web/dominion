@@ -7,7 +7,7 @@
    - クロスオリジン（Google Fonts / WebSocket）は触らない。
    バージョンを上げると activate で旧キャッシュを全部捨てる。
    ============================================================ */
-const VERSION = 'v103';
+const VERSION = 'v104';
 const CACHE = 'dominion-' + VERSION;
 
 // オフラインに最低限必要なファイル（盤面サムネ含む・約1MB）
@@ -20,6 +20,7 @@ const CORE = [
   './icon-192.png',
   './icon-512.png',
   './css/style.css',
+  './css/mix-settings.css',
   './js/cards.js',
   './js/engine.js',
   './js/cpu.js',

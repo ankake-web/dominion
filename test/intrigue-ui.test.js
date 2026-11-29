@@ -43,7 +43,7 @@ try {
   go('setup');
   ok(byText('.set-top-seg .seg-btn', 'おすすめ'), 'おすすめ入口');
   ok(byText('.set-top-seg .seg-btn', 'ミックス'), 'ミックス入口');
-  ok(byText('.set-top-seg .seg-btn', '保存済み'), '保存済み入口');
+  ok(!byText('.set-top-seg .seg-btn', '保存済み'), 'アカウント保存は保留中');
   ok(!byText('.set-top-seg .seg-btn', 'ランダム'), 'ランダムはミックスに統合');
   ok(UI.setup.kingdomSet === 'basic' && $all('.set-tile').length === 3, '初期状態は基本王国、おすすめ3つ');
   clickTile('初心者ミックスセット');
