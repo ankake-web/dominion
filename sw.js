@@ -7,7 +7,7 @@
    - クロスオリジン（Google Fonts / WebSocket）は触らない。
    バージョンを上げると activate で旧キャッシュを全部捨てる。
    ============================================================ */
-const VERSION = 'v101';
+const VERSION = 'v102';
 const CACHE = 'dominion-' + VERSION;
 
 // オフラインに最低限必要なファイル（盤面サムネ含む・約1MB）
@@ -19,11 +19,6 @@ const CORE = [
   './icon-180.png',
   './icon-192.png',
   './icon-512.png',
-  './asset/ui/home-bg.webp',
-  './asset/ui/result-bg.webp',
-  './asset/ui/crest.png',
-  './asset/ui/flourish.png',
-  './asset/cards/back.webp',
   './css/style.css',
   './js/cards.js',
   './js/engine.js',
@@ -32,7 +27,11 @@ const CORE = [
   './js/net.js',
   './js/audio.js',
   './js/ui.js',
-];
+  './js/selections.js',
+  './js/local-save.js',
+  './js/account.js',
+  './js/updates.js',
+].map((url) => /\.(js|css)$/.test(url) ? url + '?v=' + VERSION.slice(1) : url);
 const CARD_IDS = ['copper', 'silver', 'gold', 'estate', 'duchy', 'province', 'curse',
   'cellar', 'village', 'woodcutter', 'workshop', 'moat', 'militia', 'smithy', 'remodel', 'market', 'mine',
   // 拡張: 陰謀
@@ -52,7 +51,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('dominion-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -76,7 +75,7 @@ self.addEventListener('fetch', (e) => {
 
   // それ以外（HTML/JS/CSS）: network-first（最新優先・圏外はキャッシュで起動）
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, { cache: 'no-cache' }).then((res) => {
       if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))

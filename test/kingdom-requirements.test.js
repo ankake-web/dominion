@@ -74,7 +74,7 @@ const dom = new JSDOM('<!doctype html><div id="app"></div>', {
 const win = dom.window;
 win.setTimeout = () => 1;
 win.clearTimeout = () => {};
-for (const f of ['cards', 'engine', 'cpu', 'store', 'net', 'audio', 'ui']) {
+for (const f of ['cards', 'selections', 'engine', 'cpu', 'store', 'net', 'audio', 'ui']) {
   win.eval(fs.readFileSync(path.join(__dirname, '../js/' + f + '.js'), 'utf8'));
 }
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));

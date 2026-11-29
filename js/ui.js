@@ -75,6 +75,7 @@
       randomOrder: false,
       kingdomSet: 'basic', // 'basic' | 'intrigue' | 'random'
       kingdomRequirements: DOM.normalizeKingdomRequirements(),
+      kingdomExcluded: [],
       seats: [
         { name: _humanName, type: 'human', level: 'normal' },
         { name: CPU_NAME_POOL[Math.floor(Math.random() * CPU_NAME_POOL.length)], type: 'cpu', level: 'normal' },
@@ -549,7 +550,24 @@
     clearTimeout(UI._t);
     UI._t = setTimeout(() => { UI.toast = null; render(); }, 2400);
   }
-  function onStoreChange() { render(); }
+  function saveLocalProgress() {
+    if (!DOM.localGame || UI.mode !== 'local' || !UI.store || UI.store.mode !== 'local' || !UI.lastConfigs) return;
+    DOM.localGame.save({ state: UI.store.state, configs: UI.lastConfigs, setup: UI.setup,
+      kingdom: UI.lastKingdom, landmarks: UI.lastLandmarks || [], events: UI.lastEvents || [],
+      projects: UI.lastProjects || [], ways: UI.lastWays || [], traits: UI.lastTraits || [] });
+  }
+  function onStoreChange() { saveLocalProgress(); render(); }
+  function resumeLocal() {
+    const saved = DOM.localGame && DOM.localGame.load();
+    if (!saved) return;
+    if (UI.netClient) UI.netClient.close();
+    UI.mode = 'local'; UI.mySeat = null; UI.sheet = null;
+    UI.lastConfigs = saved.configs; UI.lastKingdom = saved.kingdom || saved.state.kingdom.slice();
+    ['landmarks', 'events', 'projects', 'ways', 'traits'].forEach((k) => { UI['last' + k[0].toUpperCase() + k.slice(1)] = saved[k] || []; });
+    if (saved.setup && Array.isArray(saved.setup.seats)) UI.setup = saved.setup;
+    UI.localViewer = firstHuman(saved.state); UI.store = DOM.LocalStore(saved.state);
+    UI.store.subscribe(onStoreChange); UI.view = 'game'; UI._noAutoSkipOnce = false; render();
+  }
   function firstHuman(state) {
     const i = state.players.findIndex((p) => !p.isCpu);
     return i >= 0 ? i : 0;
@@ -570,14 +588,19 @@
       h('p', { class: 'sub' }, '基本＋15拡張を収録／CPU・2〜4人・オンライン対戦'),
       h('div', { class: 'flourish' }, h('span', null, '❖')),
       h('div', { class: 'menu' },
+        DOM.localGame && DOM.localGame.load() ? h('button', { class: 'btn btn-primary btn-block', onclick: resumeLocal }, 'CPU戦の続きから') : null,
         h('button', { class: 'btn btn-primary btn-block', onclick: () => go('setup') }, 'CPUと対戦'),
         h('button', { class: 'btn btn-block', onclick: () => go('onlineMenu') }, 'オンラインで対戦'),
         h('div', { class: 'menu-split' },
           h('button', { class: 'btn btn-ghost', onclick: () => go('rules') }, '📖 遊び方'),
           h('button', { class: 'btn btn-ghost', onclick: () => { UI._listReturn = 'home'; go('cardList'); } }, '🃏 カード一覧')
         ),
+        h('button', { class: 'btn btn-ghost', onclick: () => { UI.accountReturn = 'home'; go('account'); } }, DOM.account && DOM.account.user ? DOM.account.user.username + ' のアカウント' : 'ログイン・保存した設定'),
         audioBar()
-      )
+      ),
+      DOM.updates ? h('div', { class: 'app-version' }, DOM.updates.current,
+        h('button', { id: 'check-for-update', class: 'btn btn-ghost btn-sm', onclick: () => DOM.updates.check() }, '更新を確認'),
+        h('span', { id: 'update-check-status', role: 'status' })) : null
     );
   }
 
@@ -591,71 +614,103 @@
   // 王国カードのセット選択。上段に4分類のセグメント（王国基本／陰謀／おすすめ／ランダム）、
   // 「おすすめ」を選んだときだけテーマ別タイル、「ランダム」のときだけ抽選元チップを出す。
   // current は CARD_SETS の id。onChange(newId) で確定（ローカルは setup に保存、オンラインはサーバへ送信）。
-  function kingdomRequirementsPicker(current, requirements, onChange) {
+  function kingdomRequirementsPicker(current, requirements, onChange, excluded) {
     if (!DOM.kingdomPoolForSet(current)) return null;
     const options = DOM.normalizeKingdomRequirements(requirements);
-    const missing = DOM.missingKingdomRequirements(current, options);
     return h('div', { class: 'kingdom-requirements' },
       h('div', { class: 'muted set-note' }, '必ず含めるカード（個別に解除できます）'),
       DOM.KINGDOM_REQUIREMENTS.map((r) => h('label', { class: 'kingdom-requirement' },
         h('input', { type: 'checkbox', checked: options[r.key], disabled: !onChange,
           'data-kingdom-requirement': r.key,
-          onchange: (e) => { if (onChange) onChange(Object.assign({}, options, { [r.key]: e.target.checked })); } }),
+          onchange: (e) => { UI.presetSaved = false; if (onChange) onChange(Object.assign({}, options, { [r.key]: e.target.checked })); } }),
         h('span', null, r.label))),
       h('p', { class: 'muted set-note' }, 'ドロー＝カードを引く効果。同じカードが複数の条件を満たしてもOK。'),
-      missing.length ? h('p', { class: 'set-note', role: 'alert' },
-        '選んだ拡張に対象カードがありません：' + missing.map((r) => r.label).join('／') + '。条件を外すか、拡張を追加してください。') : null);
+      DOM.selectionProblem(current, options, excluded) ? h('p', { class: 'set-note', role: 'alert' },
+        DOM.selectionProblem(current, options, excluded)) : null);
   }
 
-  function kingdomSetPicker(current, onChange, requirements, onRequirementsChange) {
-    current = current || 'basic';
-    const sets = DOM.CARD_SETS || [];
-    const byId = (id) => sets.find((s) => s.id === id);
-    const isMix = DOM.isMixSet && DOM.isMixSet(current);
-    const cur = (!isMix && byId(current)) || byId('basic');
-    const recommend = sets.filter((s) => s.kind === 'recommend');
-    const randoms = sets.filter((s) => s.kind === 'random');
-    // 拡張の固定セット（海辺〜ルネサンス）＝ kind:'standard' のうち 王国基本/陰謀 以外。
-    //   これを出さないと「海辺セット」「帝国セット」等の固定10種が画面から選べない。
-    const expansions = sets.filter((s) => s.kind === 'standard' && s.id !== 'basic' && s.id !== 'intrigue');
-    // 現在のトップ分類
-    let top = 'basic';
-    if (isMix) top = 'mix';
-    else if (cur.id === 'intrigue') top = 'intrigue';
-    else if (expansions.some((s) => s.id === cur.id)) top = 'expansion';
-    else if (cur.kind === 'recommend') top = 'recommend';
-    else if (cur.kind === 'random') top = 'random';
-    // 分類を切り替えたときに飛ぶ既定ID
-    const defaults = { basic: 'basic', intrigue: 'intrigue', expansion: (expansions[0] || {}).id,
-      recommend: (recommend[0] || {}).id, random: 'random', mix: 'mix:basic,intrigue' };
-    const topSeg = segmented(
-      [{ value: 'basic', label: '王国基本' }, { value: 'intrigue', label: '陰謀' }, { value: 'expansion', label: '拡張' },
-       { value: 'recommend', label: 'おすすめ' }, { value: 'random', label: 'ランダム' }, { value: 'mix', label: 'ミックス' }],
-      top, (v) => { if (v !== top && defaults[v]) onChange(defaults[v]); }, 'set-top-seg');
-
-    const tiles = (list) => h('div', { class: 'set-tiles' }, list.map((s) =>
-      h('button', { class: 'set-tile' + (s.id === current ? ' on' : ''), onclick: () => onChange(s.id) },
-        h('div', { class: 'set-tile-name' }, s.name),
-        h('div', { class: 'set-tile-desc' }, s.desc || ''))));
-
-    let sub = null;
-    if (top === 'expansion') {
-      sub = tiles(expansions);
-    } else if (top === 'recommend') {
-      sub = tiles(recommend);
-    } else if (top === 'random') {
-      sub = h('div', { class: 'set-sub' },
-        segmented(randoms.map((s) => ({ value: s.id, label: s.name.replace('から', '') })), current, (v) => onChange(v), 'seg-wrap'),
-        h('p', { class: 'muted set-note' }, '毎回ランダムに10種を選びます。'));
+  function kingdomSetPicker(current, onChange, requirements, onRequirementsChange, extras) {
+    current = current || 'basic'; extras = extras || {};
+    const emit = onChange;
+    onChange = (value) => { UI.presetSaved = false; emit(value); };
+    const matches = (p) => p.setId === current && DOM.KINGDOM_REQUIREMENTS.every((r) =>
+      DOM.normalizeKingdomRequirements(p.requirements)[r.key] === DOM.normalizeKingdomRequirements(requirements)[r.key]) &&
+      JSON.stringify((p.excluded || []).slice().sort()) === JSON.stringify((extras.excluded || []).slice().sort());
+    const starters = DOM.STARTER_SETS;
+    const currentSet = DOM.CARD_SETS.find((s) => s.id === current);
+    const isMix = DOM.isMixSet(current);
+    const top = UI.kingdomTab || (isMix || (currentSet && currentSet.randomFrom) ? 'mix' : 'recommend');
+    const topSeg = segmented([{ value: 'recommend', label: 'おすすめ' }, { value: 'mix', label: 'ミックス' },
+      { value: 'saved', label: '保存済み' }], top, (value) => {
+        UI.kingdomTab = value;
+        if (value === 'recommend' && !starters.some((s) => s.id === current)) onChange('basic');
+        else if (value === 'mix' && !isMix) onChange('mix:basic,intrigue');
+        else render();
+      }, 'set-top-seg');
+    let sub;
+    if (top === 'recommend') {
+      sub = h('div', { class: 'set-tiles' }, starters.map((s) =>
+        h('button', { class: 'set-tile' + (s.id === current ? ' on' : ''), onclick: () => onChange(s.id) },
+          h('div', { class: 'set-tile-name' }, s.name), h('div', { class: 'set-tile-desc' }, s.desc))));
     } else if (top === 'mix') {
-      sub = mixPicker(current, onChange);
+      sub = h('div', null, mixPicker(isMix ? current : 'mix:basic,intrigue', onChange),
+        exclusionPicker(current, extras.excluded || [], extras.onExcluded));
+    } else {
+      const account = DOM.account;
+      sub = h('div', { class: 'saved-picker' },
+        !account || !account.user ? h('div', null,
+          h('p', { class: 'muted set-note' }, 'ログインすると、カードセットやミックス条件をアカウントに保存できます。'),
+          h('button', { class: 'btn btn-block', onclick: () => { UI.accountReturn = UI.view; go('account'); } }, 'ログイン・新規登録')) :
+          h('div', null,
+            account.presets.length ? account.presets.map((p) => h('button', {
+              class: 'set-tile' + (matches(p) ? ' on' : ''), 'aria-pressed': String(matches(p)),
+              onclick: () => extras.onApply(p),
+            }, h('div', { class: 'set-tile-name' }, p.name), h('div', { class: 'set-tile-desc' }, selectionDescription(p)))) :
+              h('p', { class: 'muted set-note' }, 'まだ保存した設定はありません。'),
+            h('button', { class: 'btn btn-ghost', onclick: () => { UI.accountReturn = UI.view; go('account'); } }, '保存した設定を管理')));
     }
-    // 固定セットは収録カード名をプレビュー
-    const preview = (!isMix && cur.kingdom)
-      ? h('p', { class: 'muted set-note' }, '収録：' + cur.kingdom.map((id) => (DOM.CARDS[id] ? DOM.CARDS[id].name : id)).join('・'))
-      : null;
+    const fixed = DOM.parseCustomSet(current);
+    const cards = fixed ? fixed.kingdom : currentSet && currentSet.kingdom;
     return h('div', { class: 'set-picker' }, topSeg, sub,
-      kingdomRequirementsPicker(current, requirements, onRequirementsChange), preview);
+      currentSet && !starters.some((s) => s.id === current) && !isMix ? h('p', { class: 'muted set-note' }, '現在の設定：' + currentSet.name) : null,
+      kingdomRequirementsPicker(current, requirements, onRequirementsChange, extras.excluded),
+      cards ? h('p', { class: 'muted set-note' }, '収録：' + cards.map((id) => DOM.CARDS[id].name).join('・')) : null,
+      top !== 'saved' ? savePresetForm({ setId: current, requirements, excluded: extras.excluded || [] }, 'この設定を保存') : null);
+  }
+
+  function selectionDescription(selection) {
+    const custom = DOM.parseCustomSet(selection.setId);
+    if (custom) return custom.kingdom.map((id) => DOM.CARDS[id].name).join('・') +
+      (custom.landscapes.length ? '／横型：' + custom.landscapes.map((id) => DOM.LANDSCAPES[id].name).join('・') : '');
+    const labels = DOM.KINGDOM_REQUIREMENTS.filter((r) => (selection.requirements || {})[r.key] !== false).map((r) =>
+      ({ actions: 'アクション追加', cards: '複数ドロー', buys: '購入追加' })[r.key]);
+    return DOM.setDisplayName(selection.setId) + (labels.length ? '／必須：' + labels.join('・') : '') +
+      ((selection.excluded || []).length ? '／除外' + selection.excluded.length + '種類' : '');
+  }
+  function exclusionPicker(current, excluded, onChange) {
+    if (!onChange) return null;
+    const pool = DOM.kingdomPoolForSet(current) || [];
+    return h('details', { class: 'preset-save' },
+      h('summary', null, '除外するカード（' + excluded.length + '種類）'),
+      h('div', { class: 'preset-chips' }, excluded.map((id) => h('button', { class: 'btn btn-sm',
+        onclick: () => { UI.presetSaved = false; onChange(excluded.filter((c) => c !== id)); } }, DOM.CARDS[id].name + ' ×'))),
+      h('select', { 'aria-label': '抽選から除外するカード', onchange: (e) => { if (e.target.value) { UI.presetSaved = false; onChange(excluded.concat(e.target.value)); } } },
+        h('option', { value: '' }, '除外するカードを追加…'),
+        pool.filter((id) => !excluded.includes(id)).sort((a, b) => DOM.CARDS[a].name.localeCompare(DOM.CARDS[b].name, 'ja'))
+          .map((id) => h('option', { value: id }, DOM.CARDS[id].name))));
+  }
+  function savePresetForm(selection, label) {
+    const account = DOM.account;
+    if (!account || !account.user) return null;
+    return h('details', { class: 'preset-save', open: account.busy || UI.presetSaved || !!UI.presetName }, h('summary', null, label),
+      h('form', { onsubmit: async (e) => {
+        e.preventDefault(); const success = await account.add(Object.assign({}, selection, { name: UI.presetName || '' }));
+        if (success) { UI.presetName = ''; UI.presetSaved = true; render(); }
+      } }, h('input', { type: 'text', maxlength: '40', placeholder: '保存名（例：いつもの海辺ミックス）', 'aria-label': '設定の保存名',
+        value: UI.presetName || '', oninput: (e) => { UI.presetName = e.target.value; UI.presetSaved = false; } }),
+      h('button', { class: 'btn btn-block', type: 'submit', disabled: account.busy }, account.busy ? '保存中…' : 'アカウントに保存')),
+      account.error ? h('p', { role: 'alert', class: 'form-error' }, account.error) : null,
+      UI.presetSaved ? h('p', { role: 'status', class: 'muted' }, '保存しました。「保存済み」から呼び出せます。') : null);
   }
 
   /* ミックス（拡張を自由に混ぜるランダム対戦）の選択UI。
@@ -714,6 +769,97 @@
   }
 
   /* ---------- 対戦設定（2〜4人・人間/CPU・強さ） ---------- */
+  function openPresetEditor(fromGame) {
+    const state = fromGame && UI.store && UI.store.state;
+    const cards = state ? [...new Set(state.kingdom.map((id) => DOM.SPLIT_PILES[id] || id))].slice(0, 10) : [];
+    const landscapes = state ? ['landmarks', 'events', 'projects', 'ways', 'traits'].flatMap((k) => state[k] || []).slice(0, 2) : [];
+    UI.presetEditor = { name: '', cards, landscapes }; UI.editorError = ''; go('presetEditor');
+  }
+  function applyAccountPreset(preset) {
+    const previous = UI.accountReturn || 'setup';
+    UI.kingdomTab = 'saved';
+    if (previous === 'lobby' && UI.isHost && UI.netClient) {
+      UI.netClient.send({ t: 'setConfig', kingdomSet: preset.setId, kingdomRequirements: preset.requirements, kingdomExcluded: preset.excluded });
+    } else {
+      UI.setup.kingdomSet = preset.setId; UI.setup.kingdomRequirements = preset.requirements; UI.setup.kingdomExcluded = preset.excluded;
+    }
+    go(previous === 'lobby' ? 'lobby' : 'setup');
+  }
+  function viewAccount() {
+    const account = DOM.account;
+    UI.accountDraft = UI.accountDraft || { username: '', password: '' };
+    const draft = UI.accountDraft;
+    if (!account) return h('div', { class: 'home' }, h('p', null, 'この画面ではアカウント機能を利用できません。'), h('button', { class: 'btn', onclick: () => go('home') }, '戻る'));
+    const login = !account.user ? h('form', { class: 'panel account-form', onsubmit: async (e) => {
+      e.preventDefault(); const register = e.submitter && e.submitter.value === 'register';
+      const name = draft.username, password = draft.password;
+      const success = await account.login(name, password, register); draft.password = '';
+      if (success && UI.afterLoginReturn) { const view = UI.afterLoginReturn; UI.afterLoginReturn = null; go(view); } else render();
+    } },
+      h('p', { class: 'muted' }, '同じアカウントでログインすると、別の端末でも保存した設定を使えます。'),
+      h('label', null, '名前（2〜24文字）', h('input', { type: 'text', name: 'username', autocomplete: 'username', required: true,
+        minlength: '2', maxlength: '24', value: draft.username, oninput: (e) => { draft.username = e.target.value; } })),
+      h('label', null, 'パスワード（12文字以上）', h('input', { type: 'password', name: 'password', autocomplete: 'current-password', required: true,
+        minlength: '12', maxlength: '128', value: draft.password, oninput: (e) => { draft.password = e.target.value; } })),
+      h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: account.busy }, account.busy ? '接続中…' : 'ログイン'),
+      h('button', { type: 'submit', value: 'register', class: 'btn btn-block', disabled: account.busy }, 'この名前で新規登録'),
+      h('p', { class: 'muted set-note' }, 'メールアドレスは不要です。パスワードは忘れないよう保管してください。このタブを閉じると、次回はログインが必要です。')) :
+      h('div', { class: 'panel account-form' },
+        h('p', null, account.user.username + ' でログイン中'),
+        h('div', { class: 'account-actions' },
+          h('button', { class: 'btn btn-sm', disabled: account.busy, onclick: () => account.reload() }, '最新の一覧を読み込む'),
+          h('button', { class: 'btn btn-ghost btn-sm', disabled: account.busy, onclick: () => account.logout() }, 'ログアウト')),
+        h('button', { class: 'btn btn-block', onclick: () => openPresetEditor(false) }, 'カードを選んで新しく登録'),
+        UI.store && UI.store.state ? h('button', { class: 'btn btn-block', onclick: () => openPresetEditor(true) }, 'この対戦のカードから登録') : null,
+        h('p', { class: 'muted set-note' }, 'ミックス条件は、対戦設定画面の「この設定を保存」から登録できます。保存は50件まで。'),
+        account.presets.length ? account.presets.map((p) => h('div', { class: 'preset-row' },
+          h('strong', null, p.name), h('p', { class: 'muted set-note' }, selectionDescription(p)),
+          h('button', { class: 'btn btn-sm', onclick: () => applyAccountPreset(p) }, 'この設定を使う'),
+          h('details', null, h('summary', null, '名前変更・削除'),
+            h('form', { onsubmit: (e) => { e.preventDefault(); account.rename(p.id, (UI.renamePresets || {})[p.id] === undefined ? p.name : UI.renamePresets[p.id]); } },
+              h('input', { type: 'text', maxlength: '40', value: (UI.renamePresets || {})[p.id] || p.name,
+                'aria-label': p.name + 'の新しい保存名', oninput: (e) => { UI.renamePresets = UI.renamePresets || {}; UI.renamePresets[p.id] = e.target.value; } }),
+              h('button', { class: 'btn btn-sm', type: 'submit', disabled: account.busy }, '名前を変更')),
+            h('button', { class: 'btn btn-ghost btn-sm', disabled: account.busy, onclick: () => {
+              UI.confirm = { message: '「' + p.name + '」を削除しますか？', yesLabel: '削除する', onYes: () => { UI.confirm = null; account.remove(p.id); } }; render();
+            } }, '削除する')))) : h('p', { class: 'muted' }, 'まだ保存した設定はありません。'),
+        h('details', null, h('summary', null, 'アカウントの削除'),
+          h('button', { class: 'btn btn-ghost btn-sm', disabled: account.busy, onclick: () => {
+            UI.confirm = { message: 'アカウントと保存した設定をすべて削除します。元には戻せません。', yesLabel: 'アカウントを削除する',
+              onYes: () => { UI.confirm = null; account.deleteAccount(); } }; render();
+          } }, 'アカウントを削除する')));
+    return h('div', { class: 'home account-screen' }, h('h2', null, 'アカウント・保存した設定'), login,
+      account.error ? h('p', { class: 'form-error', role: 'alert' }, account.error) : null,
+      h('button', { class: 'btn btn-ghost', onclick: () => go(UI.accountReturn || 'home') }, '戻る'));
+  }
+  function viewPresetEditor() {
+    const editor = UI.presetEditor || (UI.presetEditor = { name: '', cards: [], landscapes: [] });
+    const account = DOM.account;
+    const addSelect = (label, selected, ids, defs, max) => h('div', { class: 'field' },
+      h('label', null, label + '（' + selected.length + '/' + max + '種類）'),
+      h('div', { class: 'preset-chips' }, selected.map((id) => h('button', { class: 'btn btn-sm', 'data-card-preview': id,
+        onclick: () => { selected.splice(selected.indexOf(id), 1); render(); } }, defs[id].name + ' ×'))),
+      h('select', { 'aria-label': label + 'を追加', disabled: selected.length >= max, onchange: (e) => { if (e.target.value) { selected.push(e.target.value); render(); } } },
+        h('option', { value: '' }, '追加するカードを選ぶ…'),
+        ids.filter((id) => !selected.includes(id)).sort((a, b) => defs[a].name.localeCompare(defs[b].name, 'ja'))
+          .map((id) => h('option', { value: id }, defs[id].name))));
+    return h('div', { class: 'home account-screen' }, h('h2', null, 'カードセットを登録'),
+      h('form', { class: 'panel account-form', onsubmit: async (e) => {
+        e.preventDefault(); UI.editorError = '';
+        try {
+          const setId = DOM.makeCustomSet(editor.cards, editor.landscapes);
+          if (await account.add({ name: editor.name, setId, requirements: UI.setup.kingdomRequirements, excluded: [] })) go('account');
+        } catch (error) { UI.editorError = error.message; render(); }
+      } },
+      h('input', { type: 'text', required: true, maxlength: '40', placeholder: '保存名', 'aria-label': 'カードセットの保存名',
+        value: editor.name, oninput: (e) => { editor.name = e.target.value; } }),
+      addSelect('王国カード', editor.cards, DOM.PRESET_CARD_IDS, DOM.CARDS, 10),
+      addSelect('横型カード', editor.landscapes, Object.keys(DOM.LANDSCAPES).filter((id) => ['landmark', 'event', 'project', 'way', 'trait'].includes(DOM.LANDSCAPES[id].kind)), DOM.LANDSCAPES, 2),
+      h('button', { class: 'btn btn-primary btn-block', type: 'submit', disabled: !account || !account.user || account.busy || editor.cards.length !== 10 }, 'アカウントに保存')),
+      UI.editorError || (account && account.error) ? h('p', { role: 'alert', class: 'form-error' }, UI.editorError || account.error) : null,
+      !account || !account.user ? h('button', { class: 'btn', onclick: () => { UI.afterLoginReturn = 'presetEditor'; go('account'); } }, 'ログインする') : null,
+      h('button', { class: 'btn btn-ghost', onclick: () => go('account') }, '戻る'));
+  }
   function viewSetup() {
     const seats = UI.setup.seats;
     const countSeg = segmented(
@@ -748,10 +894,14 @@
         h('div', { class: 'seat-list' }, rows),
         h('div', { class: 'field' }, h('label', null, '使う王国カード'),
           kingdomSetPicker(UI.setup.kingdomSet, (v) => { UI.setup.kingdomSet = v; render(); },
-            UI.setup.kingdomRequirements, (v) => { UI.setup.kingdomRequirements = v; render(); })),
+            UI.setup.kingdomRequirements, (v) => { UI.setup.kingdomRequirements = v; render(); }, {
+              excluded: UI.setup.kingdomExcluded || [], onExcluded: (value) => { UI.setup.kingdomExcluded = value; render(); },
+              onApply: (p) => { UI.setup.kingdomSet = p.setId; UI.setup.kingdomRequirements = p.requirements; UI.setup.kingdomExcluded = p.excluded; render(); },
+            })),
         h('div', { class: 'field' }, h('label', null, '手番の順番'),
           segmented([{ value: false, label: '上から順' }, { value: true, label: 'ランダム' }], UI.setup.randomOrder, (v) => { UI.setup.randomOrder = v; render(); })),
-        h('button', { class: 'btn btn-primary btn-block', disabled: DOM.missingKingdomRequirements(UI.setup.kingdomSet, UI.setup.kingdomRequirements).length > 0,
+        DOM.localGame && DOM.localGame.load() ? h('p', { class: 'muted set-note' }, '新しく開始すると、この端末の途中保存を上書きします。') : null,
+        h('button', { class: 'btn btn-primary btn-block', disabled: !!DOM.selectionProblem(UI.setup.kingdomSet, UI.setup.kingdomRequirements, UI.setup.kingdomExcluded),
           onclick: () => startConfigured(null, { shuffle: UI.setup.randomOrder }) }, 'この設定で開始')
       ),
       h('button', { class: 'btn btn-ghost', onclick: () => go('home') }, '戻る')
@@ -835,13 +985,16 @@
         h('div', { class: 'field' },
           h('label', null, '使う王国カード'),
           kingdomSetPicker(lb.kingdomSet || 'basic', (v) => UI.netClient.send({ t: 'setConfig', kingdomSet: v }),
-            lb.kingdomRequirements, (v) => UI.netClient.send({ t: 'setConfig', kingdomRequirements: v }))),
+            lb.kingdomRequirements, (v) => UI.netClient.send({ t: 'setConfig', kingdomRequirements: v }), {
+              excluded: lb.kingdomExcluded || [], onExcluded: (value) => UI.netClient.send({ t: 'setConfig', kingdomExcluded: value }),
+              onApply: (p) => UI.netClient.send({ t: 'setConfig', kingdomSet: p.setId, kingdomRequirements: p.requirements, kingdomExcluded: p.excluded }),
+            })),
         h('div', { class: 'field' },
           h('label', null, '手番の順番'),
           segmented([{ value: false, label: '上から順' }, { value: true, label: 'ランダム' }],
             lb.randomOrder !== false, (v) => UI.netClient.send({ t: 'setConfig', randomOrder: v }))),
         h('button', { class: 'btn btn-primary btn-block', disabled: lb.canStart ? null : 'disabled', onclick: () => UI.netClient.send({ t: 'start' }) },
-          lb.canStart ? 'ゲーム開始' : DOM.missingKingdomRequirements(lb.kingdomSet || 'basic', lb.kingdomRequirements).length
+          lb.canStart ? 'ゲーム開始' : DOM.selectionProblem(lb.kingdomSet || 'basic', lb.kingdomRequirements, lb.kingdomExcluded)
             ? '必須条件か拡張を変更してください' : '人間1人以上・合計2〜4人で開始'));
     } else if (lb) {
       // ゲスト：ホストと同じ項目を読み取り専用で表示（設定変更はホストのみ）
@@ -849,7 +1002,8 @@
         h('div', { class: 'field' }, h('label', null, 'CPUの人数'), h('div', { class: 'readonly-val' }, String(lb.cpuCount))),
         h('div', { class: 'field' }, h('label', null, 'CPUの強さ'), h('div', { class: 'readonly-val' }, LEVEL_JP[lb.cpuLevel || 'normal'])),
         h('div', { class: 'field' }, h('label', null, '使う王国カード'), h('div', { class: 'readonly-val' }, setName)),
-        kingdomRequirementsPicker(lb.kingdomSet || 'basic', lb.kingdomRequirements, null),
+        kingdomRequirementsPicker(lb.kingdomSet || 'basic', lb.kingdomRequirements, null, lb.kingdomExcluded),
+        (lb.kingdomExcluded || []).length ? h('p', { class: 'muted set-note' }, '除外：' + lb.kingdomExcluded.map((id) => DOM.CARDS[id].name).join('・')) : null,
         h('div', { class: 'field' }, h('label', null, '手番の順番'), h('div', { class: 'readonly-val' }, orderLabel)),
         h('p', { class: 'muted', style: 'text-align:center;margin-top:2px' }, 'ホストの開始を待っています…（設定の変更はホストのみ）'));
     } else {
@@ -1329,6 +1483,7 @@
   function viewTopMenu() {
     const items = [
       h('button', { class: 'menu-item', onclick: () => { UI.menuOpen = false; confirmLeaveGame(); } }, '🏠　TOPに戻る'),
+      h('button', { class: 'menu-item', onclick: () => { UI.menuOpen = false; UI.accountReturn = 'game'; openPresetEditor(true); } }, 'このカードセットを登録'),
       h('button', { class: 'menu-item' + (UI.beginner ? ' on' : ''), onclick: () => { UI.menuOpen = false; setBeginner(!UI.beginner); } },
         '🔰　初心者モード：' + (UI.beginner ? 'オン' : 'オフ')),
     ];
@@ -5475,7 +5630,7 @@
       for (let i = configs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = configs[i]; configs[i] = configs[j]; configs[j] = t; }
     }
     // 使う王国カード（基本/陰謀/ランダム）。ランダムはこの場で10種を確定して以後固定。
-    const kingdom = opts.kingdom || (DOM.kingdomForSet ? DOM.kingdomForSet(UI.setup.kingdomSet, UI.setup.kingdomRequirements) : DOM.KINGDOM);
+    const kingdom = opts.kingdom || (DOM.kingdomForSet ? DOM.kingdomForSet(UI.setup.kingdomSet, UI.setup.kingdomRequirements, UI.setup.kingdomExcluded) : DOM.KINGDOM);
     // 横型ランドスケープ（ランドマーク/イベント/プロジェクト）もこの場で確定して以後固定。
     //   **必ず landscapesForSet（3種を一度に決める唯一の入口）を使う**＝mix モードで「合計最大2枚」を守るため。
     const ls = (DOM.landscapesForSet ? DOM.landscapesForSet(UI.setup.kingdomSet) : { landmarks: [], events: [], projects: [], ways: [] });
@@ -5497,6 +5652,7 @@
     UI.store = DOM.LocalStore(st);
     UI.store.subscribe(onStoreChange);
     UI.view = 'game';
+    saveLocalProgress();
     render();
   }
   function restartLocal() {
@@ -5573,7 +5729,7 @@
       case 'lobby':
         UI.connecting = null;
         UI.lobby = msg; UI.roomCode = msg.code;
-        if (UI.view === 'connecting' || (UI.view !== 'game')) UI.view = 'lobby';
+        if (UI.view === 'connecting' || !['game', 'account', 'presetEditor'].includes(UI.view)) UI.view = 'lobby';
         render();
         break;
       case 'started':
@@ -5929,6 +6085,8 @@
     switch (UI.view) {
       case 'home': root = viewHome(); break;
       case 'setup': root = viewSetup(); break;
+      case 'account': root = viewAccount(); break;
+      case 'presetEditor': root = viewPresetEditor(); break;
       case 'onlineMenu': root = viewOnlineMenu(); break;
       case 'createRoom': root = viewCreateRoom(); break;
       case 'joinRoom': root = viewJoinRoom(); break;
@@ -5972,6 +6130,7 @@
     // 対戦中/ロビーで切断〜再接続中はオーバーレイで操作を一旦無効化
     if (UI.reconnecting && (UI.view === 'game' || UI.view === 'lobby')) app.appendChild(viewReconnectOverlay());
     if (UI.toast) app.appendChild(h('div', { class: 'toast' }, UI.toast));
+    if (DOM.localGame && DOM.localGame.error && UI.mode === 'local' && UI.view === 'game') app.appendChild(h('p', { role: 'alert', class: 'form-error' }, DOM.localGame.error));
     const histEl = app.querySelector('.log-history');
     if (histEl) histEl.scrollTop = histEl.scrollHeight;
     // モーダル表示中は背面（盤面）のスクロールをロックする
@@ -5988,6 +6147,7 @@
     audioTick();
     boardFxTick();
     if (UI.view === 'game') preloadFullArt();
+    if (DOM.updates) DOM.updates.render();
   }
   DOM.render = render;
 
@@ -6126,6 +6286,12 @@
   /* ---------- 起動 ---------- */
   function boot() {
     initCardHover();
+    if (!UI._accountEvents) {
+      UI._accountEvents = true;
+      window.addEventListener('dominion-account-change', () => { if (UI.view !== 'game') render(); });
+      window.addEventListener('pagehide', saveLocalProgress);
+      if (DOM.account) DOM.account.restore();
+    }
     const params = new URLSearchParams(location.search);
     const room = params.get('room');
     if (room) {

@@ -16,7 +16,7 @@ win.requestAnimationFrame = (fn) => { fn(); return 1; };
 let runtimeError = null;
 win.addEventListener('error', (e) => { runtimeError = e.error || e.message; });
 function load(f) { win.eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')); }
-['js/cards.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
+['js/cards.js', 'js/selections.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
 
 const doc = win.document;
@@ -41,35 +41,20 @@ try {
   }
   console.log('=== 設定画面: 王国カードのセット選択（分類セグメント＋タイル）===');
   go('setup');
-  // 上段の4分類セグメント
-  ok(byText('.set-top-seg .seg-btn', '王国基本'), '分類に「王国基本」');
-  ok(byText('.set-top-seg .seg-btn', '陰謀'), '分類に「陰謀」');
-  ok(byText('.set-top-seg .seg-btn', 'おすすめ'), '分類に「おすすめ」');
-  ok(byText('.set-top-seg .seg-btn', 'ランダム'), '分類に「ランダム」');
-  // 既定は王国基本。タイルやランダムチップはまだ出ない
-  ok(UI.setup.kingdomSet === 'basic', '既定は王国基本セット');
-  ok(!$('.set-tile'), 'おすすめ未選択ではタイルなし');
-  // 「おすすめ」を選ぶと既定のテーマ(先頭=ビッグマネー)になりタイルが並ぶ
+  ok(byText('.set-top-seg .seg-btn', 'おすすめ'), 'おすすめ入口');
+  ok(byText('.set-top-seg .seg-btn', 'ミックス'), 'ミックス入口');
+  ok(byText('.set-top-seg .seg-btn', '保存済み'), '保存済み入口');
+  ok(!byText('.set-top-seg .seg-btn', 'ランダム'), 'ランダムはミックスに統合');
+  ok(UI.setup.kingdomSet === 'basic' && $all('.set-tile').length === 3, '初期状態は基本王国、おすすめ3つ');
+  clickTile('初心者ミックスセット');
+  ok(UI.setup.kingdomSet === 'starter-mix', '初心者ミックスを選択');
+  clickText('.set-top-seg .seg-btn', 'ミックス');
+  ok(DOM.isMixSet(UI.setup.kingdomSet), '自由な抽選元はミックス');
+  ok(doc.body.textContent.includes('陰謀'), '陰謀の抽選元がある');
   clickText('.set-top-seg .seg-btn', 'おすすめ');
-  ok(UI.setup.kingdomSet === 'big-money', 'おすすめ選択で先頭テーマ(ビッグマネー)に');
-  ok($all('.set-tile').length === 10, 'おすすめタイルが10枚（おすすめ6＋初版2＋プロモ2）');
-  ok(byText('.set-tile-name', '勝利点レース（陰謀）'), 'テーマ「勝利点レース」タイルがある');
-  clickTile('策謀コンボ');
-  ok(UI.setup.kingdomSet === 'secret-schemes', 'タイルで策謀コンボを選択');
-  ok($('.set-note') && $('.set-note').textContent.includes('拷問人'), '選択テーマの収録カードが出る');
-  // 「ランダム」を選ぶと抽選元チップが出る
-  clickText('.set-top-seg .seg-btn', 'ランダム');
-  ok(UI.setup.kingdomSet === 'random', 'ランダム=既定は基本＋陰謀');
-  ok(byText('.set-sub .seg-btn', '陰謀のみ'), '抽選元「陰謀のみ」チップがある');
-  clickText('.set-sub .seg-btn', '陰謀のみ');
-  ok(UI.setup.kingdomSet === 'random-intrigue', '抽選元を陰謀のみに');
-  // 「陰謀」を選ぶと陰謀基本セット
-  clickText('.set-top-seg .seg-btn', '陰謀');
-  ok(UI.setup.kingdomSet === 'intrigue', '陰謀基本セットを選択');
-
+  clickTile('陰謀セット');
+  ok(UI.setup.kingdomSet === 'intrigue', 'おすすめから陰謀セットを選択');
   console.log('=== CPU対戦を陰謀セットで開始 ===');
-  go('setup');
-  clickText('.set-top-seg .seg-btn', '陰謀');
   clickText('button', 'この設定で開始');
   ok(UI.view === 'game' && UI.store && UI.store.state, 'ゲーム開始');
   const kingdom = UI.store.state.kingdom;

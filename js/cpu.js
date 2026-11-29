@@ -947,6 +947,13 @@ const NON_SUPPLY_SET = new Set([...PRIZE_SET, 'spoils', 'madman', 'mercenary',
     return m ? parseInt(m[1], 10) : 0;
   }
   function isNonTerminalAction(id) { return isType(id, 'action') && plusActions(id) >= 1; }
+  function simpleBonuses(id) {
+    const text = (C()[id] && C()[id].text) || '';
+    const prefix = (text.match(/^(?:\+\s*\d+\s*(?:カード|アクション|購入|コイン)[\s、。]*)+/) || [''])[0];
+    if (!prefix || (prefix.trim() !== text.trim() && !isType(id, 'attack'))) return null;
+    const value = (unit) => { const match = prefix.match(new RegExp('\\+\\s*(\\d+)\\s*' + unit)); return match ? Number(match[1]) : 0; };
+    return { actions: value('アクション'), cards: value('カード') };
+  }
   // 玉座の間/宮廷で「2回(3回)打つ価値」の目安。コスト順より賢く対象を選ぶために使う。
   // ドロー(+カード)＞アタック(複製で妨害倍増)＞獲得系＞+アクション/コイン、を反映。
   function throneValue(id) {
@@ -1009,6 +1016,40 @@ const NON_SUPPLY_SET = new Set([...PRIZE_SET, 'spoils', 'madman', 'mercenary',
     return null;
   }
 
+  // 実際に並んでいる効果と、自分のデッキの不足分から組合せを評価する（強のみ）。
+  function comboBuy(state, p, coins) {
+    const kingdom = state.kingdom || [], deck = allCards(p);
+    // 海辺・ギルド等で検証済みの既存戦略は維持し、従来MONEY扱いだった組合せを補う。
+    if (evaluateKingdom(kingdom) === 'ENGINE') return null;
+    if (sup(state, 'province') <= 4 || kingdom.includes('gardens')) return null;
+    // 選択式や条件付きの効果を「両方同時に得られる」と誤認しない。
+    const hasVillage = kingdom.some((id) => (simpleBonuses(id) || {}).actions >= 2);
+    const hasDraw = kingdom.some((id) => (simpleBonuses(id) || {}).cards >= 2);
+    if (!hasDraw || !hasVillage) return null;
+    // 金量を用意してから高額の部品を足す。手札が回っても購入力が無い状態を避ける。
+    if (coins >= 6) return null; // 金貨に届く購入を部品で置き換えない。
+    const actions = deck.filter((id) => isType(id, 'action'));
+    const capacity = actions.reduce((n, id) => n + Math.max(0, ((simpleBonuses(id) || {}).actions || 0) - 1), 0);
+    const terminals = actions.filter((id) => !((simpleBonuses(id) || {}).actions)).length;
+    let best = null, bestScore = 0;
+    kingdom.forEach((id) => {
+      if (!C()[id] || !isType(id, 'action') || (C()[id].debt || 0) || !DOM.engine.canBuyCard(state, state.turn.active, id) || cost(state, id) > coins) return;
+      const bonus = simpleBonuses(id);
+      if (!bonus) return;
+      const draw = bonus.cards, extra = Math.max(0, bonus.actions - 1), have = owned(p, id);
+      if (have >= (bonus.actions > 0 ? 2 : 1)) return;
+      if (extra && capacity >= Math.max(0, terminals - 1) && draw < 2) return; // 通常の1アクション枠も数える。
+      if (bonus.actions === 0 && terminals >= capacity + 2) return; // 使えないアクションを積まない。
+      let score = draw * 2.4 + (bonus.actions > 0 && draw >= 2 ? 4 : 0);
+      if (extra && terminals > capacity + 1) score += 12 + Math.min(extra, terminals - capacity - 1) * 2;
+      if (isType(id, 'attack') && !actions.some((c) => isType(c, 'attack'))) score += 5;
+      score += /\+\s*[1-9]\s*コイン/.test(C()[id].text || '') ? 2 : 0;
+      score -= have * 1.5;
+      if (score > bestScore && score >= 5) { bestScore = score; best = id; }
+    });
+    return best;
+  }
+
   function chooseBuyStrong(state, p, coins) {
     const seat = state.turn.active;
     // 1) 勝って終われる購入があれば最優先（得点→コストの高い順）
@@ -1025,6 +1066,9 @@ const NON_SUPPLY_SET = new Set([...PRIZE_SET, 'spoils', 'madman', 'mercenary',
       if (key > bestKey) { bestKey = key; winningEnd = id; }
     });
     if (winningEnd) return winningEnd;
+
+    const combo = coins < 8 ? comboBuy(state, p, coins) : null;
+    if (combo && !(buyEndsGame(state, combo) && !winsIfEnds(state, seat, mixedTop(state, combo)))) return combo;
 
     const province = sup(state, 'province');
     let pick = null;

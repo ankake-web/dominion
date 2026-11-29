@@ -16,7 +16,7 @@ win.requestAnimationFrame = (fn) => { fn(); return 1; };
 let runtimeError = null;
 win.addEventListener('error', (e) => { runtimeError = e.error || e.message; });
 function load(f) { win.eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')); }
-['js/cards.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
+['js/cards.js', 'js/selections.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
 
 const doc = win.document;
@@ -199,8 +199,8 @@ try {
     UI.view = 'setup'; UI.setup.kingdomSet = 'empires'; DOM.render();
     ok(!runtimeError, 'セットアップ画面がエラー無く描画できる');
     const txt = doc.body.textContent;
-    ok(txt.includes('帝国セット'), '「拡張」タイルに帝国セットが出る');
-    ok(txt.includes('海辺セット（第二版）') && txt.includes('冒険セット'), '「拡張」タイルに他の拡張固定セットも出る');
+    ok(doc.querySelectorAll('.set-top-seg .seg-btn').length === 3, '入口は3つに統合');
+    ok(doc.querySelectorAll('.set-tile').length === 3, 'おすすめは3つだけ');
     ok(txt.includes(DOM.CARDS.overlord.name), '収録カードのプレビューに大君主が出る');
     // ランダム分類に「帝国から」
     runtimeError = null;

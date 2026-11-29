@@ -504,7 +504,8 @@ console.log('=== §0-43: 騎士の捨て札トリガー／コスト判定 ===');
      構造が同型の枢機卿(cardinal)は最初から triggerOnDiscard を呼んでいた＝engine 内で不整合だった。 */
   let s = mk(['knights', 'tunnel', 'village', 'smithy', 'market', 'moat', 'cellar', 'workshop', 'laboratory', 'festival']);
   s.players.forEach((p) => { p.hand = []; p.deck = []; p.discard = []; p.inPlay = []; });
-  const kn = s.knights[0];
+  // 捨て札誘発だけを測る。ランダムなサー・マイケル等の別の選択待ちに依存させない。
+  const kn = 'dame_molly';
   s.players[0].hand = [kn]; s.players[0].deck = ['copper', 'copper'];
   s.players[1].deck = ['tunnel', 'silver']; // 両方 $3 ＝被害者が選ぶ（銀貨を廃棄させて坑道は捨てさせる）
   s.turn.actions = 1;

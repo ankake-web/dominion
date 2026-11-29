@@ -19,7 +19,7 @@ function pump(max) { let n = 0; while (timers.length && n < (max || 3000)) { tim
 let runtimeError = null;
 win.addEventListener('error', (e) => { runtimeError = e.error || e.message; });
 function load(f) { win.eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')); }
-['js/cards.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
+['js/cards.js', 'js/selections.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
 
 const doc = win.document;
@@ -297,18 +297,14 @@ try {
   // 回帰: 出荷している CARD_SETS は必ずセット選択画面から選べること。
   //   kind:'standard' の拡張セットを「拡張」分類に出し忘れると、海辺/帝国等の固定10種が
   //   画面から到達できなくなる（実際に一度そうなっていた）。id ごとに描画して選択済み表示が出るか検証。
-  console.log('=== 全 CARD_SETS がセット選択画面から選べる ===');
+  console.log('=== 王国の入口はおすすめ・ミックス・保存済み、固定おすすめは3種類 ===');
   {
-    const prev = UI.setup.kingdomSet;
-    const missing = [];
-    DOM.CARD_SETS.forEach((s) => {
-      UI.view = 'setup'; UI.setup.kingdomSet = s.id; DOM.render();
-      const label = s.kind === 'random' ? s.name.replace('から', '') : s.name;
-      const on = $all('.set-tile.on, .seg-btn.on').some((e) => e.textContent.includes(label));
-      if (!on && !(s.id === 'basic' || s.id === 'intrigue')) missing.push(s.id); // 基本/陰謀は分類タブそのもの
-    });
-    ok(missing.length === 0, 'すべてのセットがセット選択画面から選べる（未到達: ' + missing.join(',') + '）');
-    UI.setup.kingdomSet = prev; UI.view = 'home'; DOM.render();
+    UI.view = 'setup'; UI.kingdomTab = 'recommend'; UI.setup.kingdomSet = 'basic'; DOM.render();
+    ok($all('.set-top-seg .seg-btn').map((b) => b.textContent).join(',') === 'おすすめ,ミックス,保存済み', '入口は3つ');
+    ok($all('.set-tile-name').map((b) => b.textContent).join(',') === '基本王国セット,陰謀セット,初心者ミックスセット', 'おすすめは指定の3つ');
+    clickText('.set-top-seg .seg-btn', 'ミックス');
+    ok(Object.values(DOM.MIX_KINGDOM_POOLS).every((name) => $all('.mix-chip').some((b) => b.textContent.includes(name))), '全拡張をミックスから選べる');
+    UI.kingdomTab = null; UI.setup.kingdomSet = 'basic'; UI.view = 'home'; DOM.render();
   }
 
   console.log('=== カード一覧の検索 ===');

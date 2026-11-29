@@ -16,7 +16,7 @@ function advance(ms) {
   now += ms;
   for (const [id, t] of [...timers]) if (t.due <= now) { timers.delete(id); t.fn(); }
 }
-for (const f of ['cards', 'engine', 'cpu', 'store', 'net', 'audio', 'ui']) {
+for (const f of ['cards', 'selections', 'engine', 'cpu', 'store', 'net', 'audio', 'ui']) {
   win.eval(fs.readFileSync(path.join(__dirname, '../js/' + f + '.js'), 'utf8'));
 }
 doc.dispatchEvent(new win.Event('DOMContentLoaded'));

@@ -21,7 +21,7 @@ win.requestAnimationFrame = (fn) => { fn(); return 1; };
 let runtimeError = null;
 win.addEventListener('error', (e) => { runtimeError = e.error || e.message; });
 function load(f) { win.eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')); }
-['js/cards.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
+['js/cards.js', 'js/selections.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js'].forEach(load);
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
 
 const doc = win.document;

@@ -12,6 +12,7 @@
 
 const http = require('node:http');
 const { attachGameServer, installProcessGuards, status } = require('./gameServer');
+const { createAccountHandler } = require('./accounts');
 
 // プロセスごと落とさない最後の砦。Render で落ちると in-memory の全対戦が消えて復帰不能になるため、
 // 未処理例外/Rejection はログに残して稼働を継続する（uncaughtException/unhandledRejection を捕捉）。
@@ -24,7 +25,9 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
   : [];
 
 // ヘルスチェック（Render の healthCheckPath）と、無料枠スリープからの復帰アクセス用。
-const httpServer = http.createServer((req, res) => {
+const accountHandler = createAccountHandler({ allowedOrigins });
+const httpServer = http.createServer(async (req, res) => {
+  if (await accountHandler(req, res)) return;
   if (req.method === 'GET' && (req.url === '/' || req.url === '/health')) {
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('ok');

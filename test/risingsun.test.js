@@ -797,7 +797,7 @@ console.log('=== R2: 群A窓の UI（jsdom）＝影札のチップが出る／�
   win.requestAnimationFrame = (fn) => { fn(); return 1; };
   let uiErr = null;
   win.addEventListener('error', (e) => { uiErr = e.error || e.message; });
-  ['js/cards.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js']
+  ['js/cards.js', 'js/selections.js', 'js/engine.js', 'js/cpu.js', 'js/store.js', 'js/net.js', 'js/audio.js', 'js/ui.js']
     .forEach((f) => win.eval(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')));
   win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
   const WDOM = win.DOM, UI = WDOM.UI, doc = win.document;

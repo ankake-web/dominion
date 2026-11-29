@@ -827,6 +827,20 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 .kingdom-requirement { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; font-size: 13px; cursor: pointer; }
 .kingdom-requirement input { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--gold); }
 .kingdom-requirement span { min-width: 0; }
+.set-top-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.account-screen .panel { width: 100%; max-width: 560px; }
+.account-form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+.account-form label { display: flex; flex-direction: column; gap: 6px; }
+.account-form input, .account-form select, .preset-save input, .preset-save select { width: 100%; max-width: 100%; min-width: 0; padding: 10px; font-size: 16px; border-radius: 8px; background: #191624; color: var(--ink); border: 1px solid var(--line); }
+.preset-save { margin-top: 12px; text-align: left; font-size: 14px; }
+.preset-save summary, .preset-row summary { cursor: pointer; padding: 8px 0; color: var(--gold-bright); }
+.preset-save form, .preset-row form { display: flex; flex-direction: column; gap: 8px; }
+.preset-chips, .account-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.preset-row { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.saved-picker .set-tile { width: 100%; margin: 4px 0; }
+.form-error { color: #ffc0b5; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.app-version { font-size: 12px; color: var(--ink-dim); margin-top: 12px; }
+.update-notice { position: fixed; bottom: 12px; right: 12px; z-index: 140; width: min(460px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--gold); border-radius: 10px; background: #211d31; color: var(--ink); display: flex; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: var(--shadow); font-size: 14px; }
 .lobby-list { display: flex; flex-direction: column; gap: 8px; }
 .lobby-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); }
 .lobby-row.me { border-color: var(--gold); background: rgba(216, 180, 106, 0.1); }

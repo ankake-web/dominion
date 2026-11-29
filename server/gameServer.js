@@ -15,6 +15,7 @@ const { WebSocketServer } = require('ws');
 const { randomInt, randomBytes } = require('node:crypto');
 
 require('../js/cards.js');
+require('../js/selections.js');
 require('../js/engine.js');
 require('../js/cpu.js');
 const DOM = global.DOM;
@@ -51,6 +52,7 @@ const KINGDOM_SETS = (DOM.CARD_SETS && DOM.CARD_SETS.map((s) => s.id)) || ['basi
    CARD_SETS に無い動的IDなので、**形式と各プール名の実在を検証してから受理する**（不正な文字列で
    kingdomForSet がフォールバックし、ホストの意図しない王国で開始するのを防ぐ）。 */
 function isValidKingdomSet(id) {
+  if (DOM.isValidSelectionSet) return DOM.isValidSelectionSet(id);
   if (typeof id !== 'string' || id.length > 300) return false;
   if (KINGDOM_SETS.includes(id)) return true;
   if (!DOM.isMixSet || !DOM.isMixSet(id)) return false;
@@ -135,12 +137,13 @@ function broadcastLobby(room) {
     code: room.code,
     players: lobbyPlayers(room),
     canStart: humans >= 1 && total >= MIN_PLAYERS && total <= MAX_PLAYERS &&
-      DOM.missingKingdomRequirements(room.kingdomSet || 'basic', room.kingdomRequirements).length === 0,
+      !DOM.selectionProblem(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded),
     cpuCount: room.cpuCount,
     maxCpu: Math.max(0, MAX_PLAYERS - room.members.length),
     cpuLevel: room.cpuLevel,
     kingdomSet: room.kingdomSet || 'basic',
     kingdomRequirements: DOM.normalizeKingdomRequirements(room.kingdomRequirements),
+    kingdomExcluded: room.kingdomExcluded || [],
     randomOrder: room.randomOrder !== false,
   };
   for (const m of room.members) send(m.ws, msg);
@@ -297,6 +300,7 @@ function roomSnapshot(room) {
     cpuLevel: room.cpuLevel,
     kingdomSet: room.kingdomSet || 'basic',
     kingdomRequirements: DOM.normalizeKingdomRequirements(room.kingdomRequirements),
+    kingdomExcluded: room.kingdomExcluded || [],
     randomOrder: room.randomOrder !== false,
     members: room.members.map((m) => ({ seat: m.seat, name: m.name, isHost: m.isHost, token: m.token })),
   };
@@ -319,6 +323,7 @@ function restoreRoom(snap) {
     cpuCount: snap.cpuCount != null ? snap.cpuCount : 1, cpuLevel: snap.cpuLevel || 'normal',
     kingdomSet: snap.kingdomSet || 'basic', randomOrder: snap.randomOrder !== false, cpuTimer: null,
     kingdomRequirements: DOM.normalizeKingdomRequirements(snap.kingdomRequirements),
+    kingdomExcluded: Array.isArray(snap.kingdomExcluded) ? snap.kingdomExcluded.filter((c) => DOM.PRESET_CARD_IDS.includes(c)) : [],
     history: [], undoReq: null, // 巻き戻し履歴は永続化しない（復元直後は1手もどせない）
     graceMs: GRACE_MS, startedGraceMs: STARTED_GRACE_MS, cpuStepMs: CPU_STEP_MS,
   };
@@ -352,11 +357,12 @@ function startGame(room) {
   const configs = buildConfigs(room);
   if (configs.length < MIN_PLAYERS) return;
   // 王国カード（基本/陰謀/ランダム/mix）。ランダム系はサーバ権威で1度だけ確定し全員で共有する。
-  if (DOM.missingKingdomRequirements(room.kingdomSet || 'basic', room.kingdomRequirements).length) {
-    room.members.forEach((m) => send(m.ws, { t: 'error', message: '選んだ拡張ではカードの必須条件を満たせません。条件か拡張を変更してください。' }));
+  const problem = DOM.selectionProblem(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded);
+  if (problem) {
+    room.members.forEach((m) => send(m.ws, { t: 'error', message: problem }));
     return;
   }
-  const kingdom = DOM.kingdomForSet ? DOM.kingdomForSet(room.kingdomSet || 'basic', room.kingdomRequirements) : null;
+  const kingdom = DOM.kingdomForSet ? DOM.kingdomForSet(room.kingdomSet || 'basic', room.kingdomRequirements, room.kingdomExcluded) : null;
   // 横型ランドスケープ（ランドマーク/イベント/プロジェクト）もサーバ権威で1度だけ確定して全員で共有する。
   //   **landscapesForSet が唯一の入口**（3種を別々に引くと mix で「合計最大2枚」を超える）。
   const ls = DOM.landscapesForSet ? DOM.landscapesForSet(room.kingdomSet || 'basic') : { landmarks: [], events: [], projects: [], ways: [] };
@@ -501,6 +507,7 @@ function handleConnection(ws) {
           code, members: [], started: false, state: null,
           cpuCount: 1, cpuLevel: 'normal', kingdomSet: 'basic', randomOrder: true, cpuTimer: null,
           kingdomRequirements: DOM.normalizeKingdomRequirements(),
+          kingdomExcluded: [],
           history: [], undoReq: null, // 1手もどす（永続化しない＝再起動後は空）
           graceMs: GRACE_MS, startedGraceMs: STARTED_GRACE_MS, cpuStepMs: CPU_STEP_MS,
         };
@@ -577,6 +584,9 @@ function handleConnection(ws) {
         if (LEVELS.includes(msg.cpuLevel)) room.cpuLevel = msg.cpuLevel;
         if (isValidKingdomSet(msg.kingdomSet)) room.kingdomSet = msg.kingdomSet;
         if (typeof msg.randomOrder === 'boolean') room.randomOrder = msg.randomOrder;
+        if (Array.isArray(msg.kingdomExcluded) && msg.kingdomExcluded.length <= 700 && msg.kingdomExcluded.every((c) => DOM.PRESET_CARD_IDS.includes(c))) {
+          room.kingdomExcluded = [...new Set(msg.kingdomExcluded)];
+        }
         if (msg.kingdomRequirements && typeof msg.kingdomRequirements === 'object' && !Array.isArray(msg.kingdomRequirements)) {
           room.kingdomRequirements = DOM.normalizeKingdomRequirements(room.kingdomRequirements);
           DOM.KINGDOM_REQUIREMENTS.forEach((r) => {
