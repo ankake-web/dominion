@@ -7,7 +7,7 @@
    - クロスオリジン（Google Fonts / WebSocket）は触らない。
    バージョンを上げると activate で旧キャッシュを全部捨てる。
    ============================================================ */
-const VERSION = 'v102';
+const VERSION = 'v103';
 const CACHE = 'dominion-' + VERSION;
 
 // オフラインに最低限必要なファイル（盤面サムネ含む・約1MB）
@@ -29,7 +29,6 @@ const CORE = [
   './js/ui.js',
   './js/selections.js',
   './js/local-save.js',
-  './js/account.js',
   './js/updates.js',
 ].map((url) => /\.(js|css)$/.test(url) ? url + '?v=' + VERSION.slice(1) : url);
 const CARD_IDS = ['copper', 'silver', 'gold', 'estate', 'duchy', 'province', 'curse',

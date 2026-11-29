@@ -297,10 +297,10 @@ try {
   // 回帰: 出荷している CARD_SETS は必ずセット選択画面から選べること。
   //   kind:'standard' の拡張セットを「拡張」分類に出し忘れると、海辺/帝国等の固定10種が
   //   画面から到達できなくなる（実際に一度そうなっていた）。id ごとに描画して選択済み表示が出るか検証。
-  console.log('=== 王国の入口はおすすめ・ミックス・保存済み、固定おすすめは3種類 ===');
+  console.log('=== 王国の入口はおすすめ・ミックス、アカウント保存は保留 ===');
   {
     UI.view = 'setup'; UI.kingdomTab = 'recommend'; UI.setup.kingdomSet = 'basic'; DOM.render();
-    ok($all('.set-top-seg .seg-btn').map((b) => b.textContent).join(',') === 'おすすめ,ミックス,保存済み', '入口は3つ');
+    ok($all('.set-top-seg .seg-btn').map((b) => b.textContent).join(',') === 'おすすめ,ミックス', '入口は2つ');
     ok($all('.set-tile-name').map((b) => b.textContent).join(',') === '基本王国セット,陰謀セット,初心者ミックスセット', 'おすすめは指定の3つ');
     clickText('.set-top-seg .seg-btn', 'ミックス');
     ok(Object.values(DOM.MIX_KINGDOM_POOLS).every((name) => $all('.mix-chip').some((b) => b.textContent.includes(name))), '全拡張をミックスから選べる');

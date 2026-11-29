@@ -595,7 +595,7 @@
           h('button', { class: 'btn btn-ghost', onclick: () => go('rules') }, '📖 遊び方'),
           h('button', { class: 'btn btn-ghost', onclick: () => { UI._listReturn = 'home'; go('cardList'); } }, '🃏 カード一覧')
         ),
-        h('button', { class: 'btn btn-ghost', onclick: () => { UI.accountReturn = 'home'; go('account'); } }, DOM.account && DOM.account.user ? DOM.account.user.username + ' のアカウント' : 'ログイン・保存した設定'),
+        DOM.account ? h('button', { class: 'btn btn-ghost', onclick: () => { UI.accountReturn = 'home'; go('account'); } }, DOM.account.user ? DOM.account.user.username + ' のアカウント' : 'ログイン・保存した設定') : null,
         audioBar()
       ),
       DOM.updates ? h('div', { class: 'app-version' }, DOM.updates.current,
@@ -639,9 +639,10 @@
     const starters = DOM.STARTER_SETS;
     const currentSet = DOM.CARD_SETS.find((s) => s.id === current);
     const isMix = DOM.isMixSet(current);
-    const top = UI.kingdomTab || (isMix || (currentSet && currentSet.randomFrom) ? 'mix' : 'recommend');
-    const topSeg = segmented([{ value: 'recommend', label: 'おすすめ' }, { value: 'mix', label: 'ミックス' },
-      { value: 'saved', label: '保存済み' }], top, (value) => {
+    const top = (UI.kingdomTab === 'saved' && !DOM.account ? null : UI.kingdomTab) || (isMix || (currentSet && currentSet.randomFrom) ? 'mix' : 'recommend');
+    const tabs = [{ value: 'recommend', label: 'おすすめ' }, { value: 'mix', label: 'ミックス' }];
+    if (DOM.account) tabs.push({ value: 'saved', label: '保存済み' });
+    const topSeg = segmented(tabs, top, (value) => {
         UI.kingdomTab = value;
         if (value === 'recommend' && !starters.some((s) => s.id === current)) onChange('basic');
         else if (value === 'mix' && !isMix) onChange('mix:basic,intrigue');
@@ -1483,7 +1484,7 @@
   function viewTopMenu() {
     const items = [
       h('button', { class: 'menu-item', onclick: () => { UI.menuOpen = false; confirmLeaveGame(); } }, '🏠　TOPに戻る'),
-      h('button', { class: 'menu-item', onclick: () => { UI.menuOpen = false; UI.accountReturn = 'game'; openPresetEditor(true); } }, 'このカードセットを登録'),
+      DOM.account ? h('button', { class: 'menu-item', onclick: () => { UI.menuOpen = false; UI.accountReturn = 'game'; openPresetEditor(true); } }, 'このカードセットを登録') : null,
       h('button', { class: 'menu-item' + (UI.beginner ? ' on' : ''), onclick: () => { UI.menuOpen = false; setBeginner(!UI.beginner); } },
         '🔰　初心者モード：' + (UI.beginner ? 'オン' : 'オフ')),
     ];

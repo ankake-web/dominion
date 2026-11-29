@@ -25,7 +25,7 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
   : [];
 
 // ヘルスチェック（Render の healthCheckPath）と、無料枠スリープからの復帰アクセス用。
-const accountHandler = createAccountHandler({ allowedOrigins });
+const accountHandler = createAccountHandler({ allowedOrigins, enabled: process.env.DOMINION_ACCOUNTS_ENABLED === 'true' });
 const httpServer = http.createServer(async (req, res) => {
   if (await accountHandler(req, res)) return;
   if (req.method === 'GET' && (req.url === '/' || req.url === '/health')) {

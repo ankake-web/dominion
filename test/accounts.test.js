@@ -19,8 +19,8 @@ function memoryStorage() {
     expire() { now += 31 * 24 * 60 * 60; },
   };
 }
-async function start(storage) {
-  const handler = createAccountHandler({ storage, allowedOrigins: ['https://example.com'] });
+async function start(storage, enabled = true) {
+  const handler = createAccountHandler({ storage, enabled, allowedOrigins: ['https://example.com'] });
   const server = http.createServer(async (req, res) => { if (!await handler(req, res)) { res.writeHead(404); res.end(); } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port + '/api/account';
@@ -45,7 +45,10 @@ async function run() {
     if (oldToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = oldToken;
   }
   const store = memoryStorage(), a = await start(store), b = await start(store), disabled = await start({ enabled: false });
+  const paused = await start({ enabled: true, insert() { throw Error('保留中は保存先へアクセスしない'); } }, false);
   try {
+    assert.equal((await call(paused.base, '/status')).data.available, false);
+    assert.equal((await call(paused.base, '/register', 'POST', { username: 'player_a', password: 'test-password-12345' })).status, 503);
     assert.equal((await call(disabled.base, '/status')).data.available, false);
     assert.equal((await call(disabled.base, '/login', 'POST', {})).status, 503);
     assert.equal((await call(a.base, '/status', 'GET', undefined, undefined, 'https://evil.example')).status, 403);
@@ -108,7 +111,7 @@ async function run() {
     assert.equal((await call(a.base, '/login', 'POST', { username: 'player_a', password })).status, 401);
     console.log('アカウント: 認証・安全な保存・アカウント分離・別端末同期・競合・固定王国・期限切れ OK');
   } finally {
-    for (const s of [a, b, disabled]) { s.server.close(); s.server.closeAllConnections(); }
+    for (const s of [a, b, disabled, paused]) { s.server.close(); s.server.closeAllConnections(); }
   }
 }
 run().catch((e) => { console.error(e); process.exitCode = 1; });

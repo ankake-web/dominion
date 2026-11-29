@@ -49,7 +49,7 @@ function validPassword(value) { return typeof value === 'string' && value.length
 async function passwordHash(password, salt) {
   return (await scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })).toString('hex');
 }
-function createAccountHandler({ storage = createAccountStorage(), allowedOrigins = [] } = {}) {
+function createAccountHandler({ storage = createAccountStorage(), allowedOrigins = [], enabled = true } = {}) {
   const rates = new Map(); let working = 0;
   const dummySalt = crypto.randomBytes(16).toString('hex');
   function limit(key, max, period) {
@@ -75,7 +75,8 @@ function createAccountHandler({ storage = createAccountStorage(), allowedOrigins
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.writeHead(204); res.end(); return true;
     }
-    if (pathname === '/api/account/status' && req.method === 'GET') { send(200, { available: !!storage.enabled }); return true; }
+    if (pathname === '/api/account/status' && req.method === 'GET') { send(200, { available: enabled && !!storage.enabled }); return true; }
+    if (!enabled) { send(503, { error: 'アカウント機能は現在利用できません。' }); return true; }
     if (!storage.enabled) { send(503, { error: 'アカウントの保存先がまだ設定されていません。' }); return true; }
     try {
       const ip = req.socket.remoteAddress || 'unknown';

@@ -43,7 +43,8 @@ async function run() {
   vm.runInNewContext(read('sw.js'), swContext);
   let installation;
   handlers.install({ waitUntil: (promise) => { installation = promise; } }); await installation;
-  assert(requested.some((url) => url.includes('account.js?v=' + number)));
+  assert(!html.includes('src="js/account.js'), '保留中のアカウント機能は読み込まない');
+  assert(!requested.some((url) => url.includes('account.js?v=' + number)));
   assert(!requested.some((url) => url.includes('/asset/ui/')));
   let activation;
   handlers.activate({ waitUntil: (promise) => { activation = promise; } }); await activation;
@@ -53,7 +54,8 @@ async function run() {
   await response;
 
   const dom = new JSDOM('<!doctype html><body></body>');
-  let remoteVersion = 'v103', replaced = '', updateCalls = 0;
+  const nextVersion = 'v' + (Number(number) + 1);
+  let remoteVersion = nextVersion, replaced = '', updateCalls = 0;
   const updateD = { UI: { view: 'home', store: null } };
   const registration = { update: async () => { updateCalls++; } };
   const context = {
@@ -65,13 +67,13 @@ async function run() {
   vm.runInNewContext(read('js/updates.js'), context);
   updateD.updates.registration = registration;
   await updateD.updates.check();
-  assert.equal(updateD.updates.available, 'v103');
+  assert.equal(updateD.updates.available, nextVersion);
   assert(dom.window.document.querySelector('#update-notice button'));
   updateD.UI = { view: 'game', store: { state: { gameOver: false } } };
   updateD.updates.render(); assert(!dom.window.document.querySelector('#update-notice'));
   updateD.updates.apply(); assert.equal(replaced, '', '対戦中は再読み込みしない');
   updateD.UI.store.state.gameOver = true;
-  updateD.updates.render(); updateD.updates.apply(); assert(replaced.includes('v=v103'));
+  updateD.updates.render(); updateD.updates.apply(); assert(replaced.includes('v=' + nextVersion));
   remoteVersion = version; await updateD.updates.check();
   assert.equal(updateD.updates.available, null);
   assert(!dom.window.document.querySelector('#update-notice'));
