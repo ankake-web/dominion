@@ -12,14 +12,19 @@ const CAS = "local s=redis.call('GET',KEYS[1]); local r=0; if s then r=cjson.dec
 function createAccountStorage() {
   const url = process.env.UPSTASH_REDIS_REST_URL, token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return { enabled: false };
+  const failure = (code) => Object.assign(new Error('保存先に接続できません。少し待って再試行してください。'), { code });
   async function command(args) {
-    const response = await fetch(url.replace(/\/+$/, ''), {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(args), signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw new Error('保存先に接続できません。少し待って再試行してください。');
-    const result = await response.json();
-    if (result.error) throw new Error('保存先に接続できません。少し待って再試行してください。');
+    let response;
+    try {
+      response = await fetch(url.trim().replace(/\/+$/, ''), {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token.trim(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(args), signal: AbortSignal.timeout(8000),
+      });
+    } catch (e) { throw failure(e.name === 'TimeoutError' ? 'STORE_TIMEOUT' : 'STORE_NETWORK'); }
+    if (!response.ok) throw failure('STORE_HTTP_' + response.status);
+    let result;
+    try { result = await response.json(); } catch (e) { throw failure('STORE_RESPONSE'); }
+    if (result.error) throw failure('STORE_COMMAND');
     return result.result;
   }
   return {
@@ -139,7 +144,10 @@ function createAccountHandler({ storage = createAccountStorage(), allowedOrigins
         send(200, result); return true;
       }
       send(404, { error: 'その操作は利用できません。' });
-    } catch (e) { send(503, { error: '保存先に接続できません。少し待って再試行してください。' }); }
+    } catch (e) {
+      const code = /^(STORE_[A-Z0-9_]+|ERR_CRYPTO_[A-Z_]+)$/.test(e.code || '') ? e.code : 'ACCOUNT_OPERATION_FAILED';
+      send(503, { error: '保存先に接続できません。少し待って再試行してください。', code });
+    }
     return true;
   };
 }
