@@ -20,7 +20,11 @@ function createAccountStorage() {
         method: 'POST', headers: { Authorization: 'Bearer ' + token.trim(), 'Content-Type': 'application/json' },
         body: JSON.stringify(args), signal: AbortSignal.timeout(8000),
       });
-    } catch (e) { throw failure(e.name === 'TimeoutError' ? 'STORE_TIMEOUT' : 'STORE_NETWORK'); }
+    } catch (e) {
+      const cause = e.cause && e.cause.code || e.code;
+      const known = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ERR_INVALID_URL', 'UND_ERR_CONNECT_TIMEOUT', 'CERT_HAS_EXPIRED'];
+      throw failure(e.name === 'TimeoutError' ? 'STORE_TIMEOUT' : 'STORE_NETWORK' + (known.includes(cause) ? '_' + cause : ''));
+    }
     if (!response.ok) throw failure('STORE_HTTP_' + response.status);
     let result;
     try { result = await response.json(); } catch (e) { throw failure('STORE_RESPONSE'); }

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { createAccountHandler } = require('../server/accounts');
+const { createAccountHandler, createAccountStorage } = require('../server/accounts');
 const D = require('../js/cards');
 require('../js/selections');
 
@@ -34,6 +34,16 @@ async function call(base, route, method = 'GET', body, token, origin = 'https://
   return { status: response.status, headers: response.headers, data: response.status === 204 ? null : await response.json() };
 }
 async function run() {
+  const originalFetch = global.fetch, oldUrl = process.env.UPSTASH_REDIS_REST_URL, oldToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  try {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://private-host.example'; process.env.UPSTASH_REDIS_REST_TOKEN = 'private-token';
+    global.fetch = async () => { throw Object.assign(new Error('private details'), { cause: { code: 'ENOTFOUND' } }); };
+    await assert.rejects(createAccountStorage().get('probe'), (e) => e.code === 'STORE_NETWORK_ENOTFOUND' && !e.message.includes('private'));
+  } finally {
+    global.fetch = originalFetch;
+    if (oldUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = oldUrl;
+    if (oldToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = oldToken;
+  }
   const store = memoryStorage(), a = await start(store), b = await start(store), disabled = await start({ enabled: false });
   try {
     assert.equal((await call(disabled.base, '/status')).data.available, false);
